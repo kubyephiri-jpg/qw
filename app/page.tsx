@@ -3,7 +3,7 @@
 import { normalizeCoords, resolveAddressCoords } from "@/lib/address-service"
 import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { onAuthStateChanged, signOut, type User } from "firebase/auth"
-import { doc, collection, getDocs, deleteDoc, onSnapshot, setDoc, type DocumentSnapshot } from "firebase/firestore"
+import { doc, collection, getDoc, getDocs, deleteDoc, onSnapshot, setDoc, type DocumentSnapshot } from "firebase/firestore"
 import { auth, db } from "@/lib/firebase"
 import { WelcomePage } from "@/components/welcome-page"
 import { LoginPage } from "@/components/login-page"
@@ -60,6 +60,7 @@ export default function MerchantApp() {
     dismissPopup,
     handleStatusUpdate,
     lastCancellation,
+    isLoading: ordersLoading,
   } = useRealtimeOrders(currentUserId)
   const { toast } = useToast()
   const [popupHidden, setPopupHidden] = useState(false)
@@ -334,34 +335,75 @@ export default function MerchantApp() {
   const latestDriver = useMemo(() => allOrders.find((order) => Boolean(order.driverSnapshot && order.driverStatus)) ?? null, [allOrders])
   const notificationKey = currentUserId ? `wee-notifications:${currentUserId}` : null
   const [viewedNotificationIds, setViewedNotificationIds] = useState<Record<string, string>>({})
+  // Until we know what was already seen, nothing is shown as new (stops the "2 new" flash at login)
+  const [seenLoaded, setSeenLoaded] = useState(false)
+  const seenBaselineDone = useRef(false)
+
+  const saveSeen = useCallback((next: Record<string, string>) => {
+    if (!notificationKey || !currentUserId) return
+    try { localStorage.setItem(notificationKey, JSON.stringify(next)) } catch { /* ignore */ }
+    // also remembered on the server so reinstalling the app or logging in elsewhere doesn't make old items look new
+    void setDoc(doc(db, "stores", currentUserId), { notifSeen: next }, { merge: true }).catch(() => {})
+  }, [notificationKey, currentUserId])
 
   useEffect(() => {
-    if (!notificationKey) { setViewedNotificationIds({}); return }
-    try { setViewedNotificationIds(JSON.parse(localStorage.getItem(notificationKey) || "{}")) } catch { setViewedNotificationIds({}) }
-  }, [notificationKey])
+    seenBaselineDone.current = false
+    setSeenLoaded(false)
+    if (!notificationKey || !currentUserId) { setViewedNotificationIds({}); return }
+    let cancelled = false
+    ;(async () => {
+      let local: Record<string, string> | null = null
+      try { const raw = localStorage.getItem(notificationKey); if (raw) local = JSON.parse(raw) } catch { local = null }
+      let server: Record<string, string> | null = null
+      try { const snap = await getDoc(doc(db, "stores", currentUserId)); const v = snap.data()?.notifSeen; if (v && typeof v === "object") server = v as Record<string, string> } catch { server = null }
+      if (cancelled) return
+      const merged = { ...(server || {}), ...(local || {}) }
+      if (Object.keys(merged).length) seenBaselineDone.current = true
+      setViewedNotificationIds(merged)
+      setSeenLoaded(true)
+    })()
+    return () => { cancelled = true }
+  }, [notificationKey, currentUserId])
+
+  // First time on this account: everything that already exists counts as seen, only new things show a badge
+  useEffect(() => {
+    if (!seenLoaded || ordersLoading || seenBaselineDone.current) return
+    seenBaselineDone.current = true
+    const base = { new_order: latestPending?.id || "none", payment_captured: latestPayment?.id || "none", driver_assigned: latestDriver?.id || "none" }
+    setViewedNotificationIds(base)
+    saveSeen(base)
+  }, [seenLoaded, ordersLoading, latestPending, latestPayment, latestDriver, saveSeen])
 
   const markCategoryViewed = useCallback((category: string, orderId?: string) => {
     if (!notificationKey || !orderId) return
     setViewedNotificationIds((prev) => {
+      if (prev[category] === orderId) return prev
       const next = { ...prev, [category]: orderId }
-      localStorage.setItem(notificationKey, JSON.stringify(next))
+      saveSeen(next)
       return next
     })
-  }, [notificationKey])
+  }, [notificationKey, saveSeen])
 
   const handleMarkAllRead = useCallback(() => {
     if (!notificationKey) return
     const next = { new_order: latestPending?.id || "none", payment_captured: latestPayment?.id || "none", driver_assigned: latestDriver?.id || "none" }
-    localStorage.setItem(notificationKey, JSON.stringify(next))
     setViewedNotificationIds(next)
-  }, [notificationKey, latestPending, latestPayment, latestDriver])
+    saveSeen(next)
+  }, [notificationKey, latestPending, latestPayment, latestDriver, saveSeen])
+
+  // Opening the Driver Assigned / Payments / Pending pages (from anywhere) marks that card as seen
+  useEffect(() => {
+    if (activePage === "driverAssigned") markCategoryViewed("driver_assigned", latestDriver?.id)
+    else if (activePage === "payments") markCategoryViewed("payment_captured", latestPayment?.id)
+    else if (activePage === "pendingOrders") markCategoryViewed("new_order", latestPending?.id)
+  }, [activePage, latestDriver?.id, latestPayment?.id, latestPending?.id, markCategoryViewed])
 
   const unreadCategories = {
-    new_order: Boolean(latestPending && viewedNotificationIds.new_order !== latestPending.id),
-    payment_captured: Boolean(latestPayment && viewedNotificationIds.payment_captured !== latestPayment.id),
-    driver_assigned: Boolean(latestDriver && viewedNotificationIds.driver_assigned !== latestDriver.id),
+    new_order: Boolean(seenLoaded && !ordersLoading && latestPending && viewedNotificationIds.new_order !== latestPending.id),
+    payment_captured: Boolean(seenLoaded && !ordersLoading && latestPayment && viewedNotificationIds.payment_captured !== latestPayment.id),
+    driver_assigned: Boolean(seenLoaded && !ordersLoading && latestDriver && viewedNotificationIds.driver_assigned !== latestDriver.id),
   }
-  const unreadCount = Object.values(unreadCategories).filter(Boolean).length
+  const unreadCount = Object.values(unreadCategories).filter(Boolean).length + (aletwende.unreadDirect > 0 ? 1 : 0)
 
   const handleLogout = useCallback(async () => {
     if (pendingOrderForPopup && !window.confirm("You have an order waiting. Log out anyway?")) return
@@ -461,7 +503,7 @@ export default function MerchantApp() {
       setActivePage("products")
     } else if (activePage === "aletwendeMessages") {
       setActivePage(lastPageRef.current === "settings" ? "settings" : "notifications")
-    } else if (["products", "openingHours", "storeInfo"].includes(activePage)) {
+    } else if (["products", "openingHours", "storeInfo", "platformNotifications"].includes(activePage)) {
       setActivePage("settings")
     } else {
       setActivePage("dashboard")
@@ -469,7 +511,7 @@ export default function MerchantApp() {
   }, [activePage])
 
   // Determine if bottom nav should be hidden
-  const hideBottomNav = ["aletwendeMessages", "products", "addProduct", "openingHours", "storeInfo", "pendingOrders", "driverAssigned", "payments"].includes(activePage)
+  const hideBottomNav = ["aletwendeMessages", "platformNotifications", "products", "addProduct", "openingHours", "storeInfo", "pendingOrders", "driverAssigned", "payments"].includes(activePage)
 
   // Show loading state while checking auth
   if (isLoading) {
@@ -582,19 +624,22 @@ export default function MerchantApp() {
               onMarkAllRead={handleMarkAllRead}
               onNavigate={handleNavigate}
               onBack={() => { setDirection("left"); setActivePage("dashboard") }}
-              aletwendeLatest={aletwende.items[0] ?? null}
-              aletwendeUnread={aletwende.unread}
+              aletwendeLatest={aletwende.direct[0] ?? null}
+              aletwendeUnread={aletwende.unreadDirect}
             />
           )}
           {activePage === "aletwendeMessages" && (
-            <AletwendeMessagesPage items={aletwende.items} onBack={handleBack} onOpened={aletwende.markAllRead} onReply={aletwende.sendReply} />
+            <AletwendeMessagesPage items={aletwende.direct} onBack={handleBack} onOpened={aletwende.markDirectRead} onReply={aletwende.sendReply} />
+          )}
+          {activePage === "platformNotifications" && (
+            <AletwendeMessagesPage items={aletwende.platform} onBack={handleBack} onOpened={aletwende.markPlatformRead} onReply={aletwende.sendReply} title="Notifications" emptyText="No announcements from Aletwende yet." />
           )}
           {activePage === "settings" && (
             <SettingsPage
               onLogout={handleLogout}
               onNavigate={handleSettingsNavigate}
               onBack={() => { setDirection("left"); setActivePage("dashboard") }}
-              messagesBadge={aletwende.unread}
+              messagesBadge={aletwende.unreadPlatform}
             />
           )}
           {activePage === "products" && currentUserId && (
@@ -659,7 +704,7 @@ export default function MerchantApp() {
           activePage={activePage}
           onNavigate={handleNavigate}
           notificationCount={unreadCount}
-          settingsBadge={aletwende.unread}
+          settingsBadge={aletwende.unreadPlatform}
         />
       )}
 

@@ -43,12 +43,17 @@ export function useStoreNotifications(uid: string | null) {
     }, () => {})
   }, [uid])
 
-  const unread = useMemo(() => items.filter((n) => !n.read).length, [items])
+  // direct = written to this store only; platform = sent to all stores or a whole category
+  const direct = useMemo(() => items.filter((n) => n.kind === "direct"), [items])
+  const platform = useMemo(() => items.filter((n) => n.kind !== "direct"), [items])
+  const unreadDirect = useMemo(() => direct.filter((n) => !n.read).length, [direct])
+  const unreadPlatform = useMemo(() => platform.filter((n) => !n.read).length, [platform])
 
-  const markAllRead = useCallback(async () => {
-    const pending = items.filter((n) => !n.read)
+  const markRead = useCallback(async (which: "direct" | "platform") => {
+    const mine = (n: StoreNotification) => (which === "direct" ? n.kind === "direct" : n.kind !== "direct")
+    const pending = items.filter((n) => mine(n) && !n.read)
     if (!pending.length) return
-    setItems((prev) => prev.map((n) => ({ ...n, read: true })))
+    setItems((prev) => prev.map((n) => (mine(n) ? { ...n, read: true } : n)))
     try {
       const batch = writeBatch(db)
       pending.forEach((n) => batch.update(doc(db, "notifications", n.id), { read: true }))
@@ -61,5 +66,8 @@ export function useStoreNotifications(uid: string | null) {
     await updateDoc(doc(db, "notifications", id), { reply: { text: text.trim(), at: Date.now() }, read: true })
   }, [])
 
-  return { items, unread, popup, dismissPopup: () => setPopup(null), markAllRead, sendReply }
+  const markDirectRead = useCallback(() => markRead("direct"), [markRead])
+  const markPlatformRead = useCallback(() => markRead("platform"), [markRead])
+
+  return { items, direct, platform, unreadDirect, unreadPlatform, popup, dismissPopup: () => setPopup(null), markDirectRead, markPlatformRead, sendReply }
 }

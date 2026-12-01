@@ -15,9 +15,11 @@ interface Props {
   onBack: () => void
   onOpened: () => void
   onReply: (id: string, text: string) => Promise<void>
+  title?: string
+  emptyText?: string
 }
 
-export function AletwendeMessagesPage({ items, onBack, onOpened, onReply }: Props) {
+export function AletwendeMessagesPage({ items, onBack, onOpened, onReply, title = "Aletwende Messages", emptyText = "No messages from Aletwende yet." }: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
   // Opening this page (from Notifications or Settings) clears the badges.
@@ -27,13 +29,13 @@ export function AletwendeMessagesPage({ items, onBack, onOpened, onReply }: Prop
     <div className="flex h-full flex-col bg-background">
       <header className="shrink-0 border-b border-border bg-card px-4 pb-4 pt-5">
         <div className="flex items-center gap-3">
-          <button onClick={onBack} aria-label="Go back" className="text-card-foreground"><ChevronLeft className="size-6" /></button>
-          <h1 className="text-2xl font-bold text-card-foreground">Aletwende Messages</h1>
+          <button type="button" onClick={onBack} aria-label="Go back" className="-m-3 flex size-12 items-center justify-center text-card-foreground"><ChevronLeft className="size-6" /></button>
+          <h1 className="text-2xl font-bold text-card-foreground">{title}</h1>
         </div>
       </header>
       <main className="flex-1 overflow-y-auto px-4 py-4 scrollbar-hide">
         <div className="flex flex-col gap-3">
-          {items.length === 0 && <p className="py-16 text-center text-muted-foreground">No messages from Aletwende yet.</p>}
+          {items.length === 0 && <p className="py-16 text-center text-muted-foreground">{emptyText}</p>}
           {items.map((n) => (
             <article key={n.id} className="rounded-xl border border-border bg-card p-4 shadow-sm">
               <h2 className="text-sm font-bold text-card-foreground">{n.title}</h2>

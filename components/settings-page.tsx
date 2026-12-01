@@ -82,10 +82,10 @@ const settingsItems = [
     id: "settingsNotificationsButton",
     icon: Bell,
     label: "Notifications",
-    description: "Messages from Aletwende and order alerts",
+    description: "Announcements from Aletwende to all stores or your store category",
     color: "bg-[#eab308]/15",
     iconColor: "text-[#eab308]",
-    navigateTo: "aletwendeMessages",
+    navigateTo: "platformNotifications",
   },
   {
     id: "securitySettingsButton",
