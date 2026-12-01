@@ -513,7 +513,7 @@ export default function MerchantApp() {
   // Show main dashboard app
   return (
     <CallProvider>
-      <div className="flex flex-col h-app w-full max-w-[1200px] mx-auto bg-background">
+      <div className="flex flex-col h-app w-full max-w-[1200px] mx-auto bg-background" style={{ paddingTop: "max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px))" }}>
         <Toaster />
         <CallOverlay />
         <NativeCallsBoot onOpenOrders={() => setActivePage("orders")} />

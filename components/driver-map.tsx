@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import "@/lib/polyfills"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import polyline from "@mapbox/polyline"
@@ -16,17 +17,21 @@ interface Props {
   driverId: string
   encodedPolyline?: string | null
   store: { lat: number; lng: number } | null
+  vehicleIcon?: string
   title: string
   subtitle?: string
   onClose: () => void
 }
+
+// MapLibre 6 needs its worker as a real file (copied to /public by scripts/copy-maplibre-worker.mjs)
+maplibregl.setWorkerUrl("/maplibre-gl-worker.js")
 
 const STYLE = "https://tiles.openfreemap.org/styles/liberty"
 const LUSAKA: LngLat = [28.2833, -15.4167]
 
 const emptyLine = (): GeoJSON.Feature<GeoJSON.LineString> => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [] } })
 
-export default function DriverMap({ driverId, encodedPolyline, store, title, subtitle, onClose }: Props) {
+export default function DriverMap({ driverId, encodedPolyline, store, vehicleIcon, title, subtitle, onClose }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const carRef = useRef<maplibregl.Marker | null>(null)
@@ -40,6 +45,7 @@ export default function DriverMap({ driverId, encodedPolyline, store, title, sub
   const lastTrim = useRef(0)
   const [ready, setReady] = useState(false)
   const [hasRoute, setHasRoute] = useState(true)
+  const [mapFailed, setMapFailed] = useState(false)
 
   // ---- map ----
   useEffect(() => {
@@ -52,7 +58,9 @@ export default function DriverMap({ driverId, encodedPolyline, store, title, sub
       attributionControl: { compact: true },
     })
     mapRef.current = map
+    const failTimer = window.setTimeout(() => { if (!map.loaded()) setMapFailed(true) }, 10000)
     map.on("load", () => {
+      window.clearTimeout(failTimer); setMapFailed(false)
       map.addSource("route", { type: "geojson", data: emptyLine() })
       map.addLayer({ id: "route-casing", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 9 } })
       map.addLayer({ id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#1a73e8", "line-width": 5 } })
@@ -65,10 +73,11 @@ export default function DriverMap({ driverId, encodedPolyline, store, title, sub
       new maplibregl.Marker({ element: el }).setLngLat([store.lng, store.lat]).addTo(map)
     }
     const car = document.createElement("img")
-    car.src = "/cars/acarb.png"
+    car.src = vehicleIcon || "/cars/acarb.png"
+    car.onerror = () => { car.onerror = null; car.src = "/cars/acarb.png" }
     car.style.cssText = "width:34px;height:auto;pointer-events:none"
     carRef.current = new maplibregl.Marker({ element: car, rotationAlignment: "map", pitchAlignment: "map" })
-    return () => { map.remove(); mapRef.current = null; carRef.current = null; placed.current = false }
+    return () => { window.clearTimeout(failTimer); map.remove(); mapRef.current = null; carRef.current = null; placed.current = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -158,7 +167,8 @@ export default function DriverMap({ driverId, encodedPolyline, store, title, sub
 
   return (
     <div className="fixed inset-0 z-[150] bg-background">
-      <div ref={box} className="absolute inset-0" />
+      {/* inline styles: maplibre-gl.css sets .maplibregl-map to position:relative, which would collapse a class-based absolute box to height 0 */}
+      <div ref={box} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, width: "100%", height: "100%" }} />
       <div className="absolute left-0 right-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/50 to-transparent px-4 pb-6 pt-5">
         <div className="min-w-0 text-white">
           <p className="truncate text-base font-bold">{title}</p>
@@ -168,6 +178,9 @@ export default function DriverMap({ driverId, encodedPolyline, store, title, sub
           <X className="size-5" />
         </button>
       </div>
+      {mapFailed && (
+        <div className="absolute inset-x-4 top-24 rounded-xl bg-card p-3 text-center text-xs text-muted-foreground shadow-lg">The map is taking long to load. Check your internet connection.</div>
+      )}
       {!hasRoute && (
         <div className="absolute bottom-6 left-4 right-4 rounded-xl bg-card p-3 text-center text-xs text-muted-foreground shadow-lg">
           The route line is not available yet. The driver&apos;s position still updates live.

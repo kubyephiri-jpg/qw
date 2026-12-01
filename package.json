@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "predev": "node scripts/copy-maplibre-worker.mjs",
+    "prebuild": "node scripts/copy-maplibre-worker.mjs",
+    "android": "npm run build && npx cap sync android",
+    "postbuild": "node scripts/check-build.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",
