@@ -14,7 +14,8 @@ export function OrdersPage({ realtimeOrders, onBack }: OrdersPageProps) {
   const [activeTab, setActiveTab] = useState<"today" | "past">("today")
   const [selectedOrder, setSelectedOrder] = useState<FirestoreOrder | null>(null)
 
-  const allOrders = realtimeOrders
+  // Rejected / cancelled orders never completed, so they don't belong in the list
+  const allOrders = realtimeOrders.filter((order) => order.status !== "rejected" && order.status !== "cancelled")
 
   // Filter today's orders
   const todayOrders = allOrders.filter(order => isToday(order.createdAt))
