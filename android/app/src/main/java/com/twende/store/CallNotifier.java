@@ -17,9 +17,9 @@ import java.util.Map;
 
 /** Builds the loud, full-screen "incoming call" notification (and simple alerts). */
 final class CallNotifier {
-    static final String CH_CALLS = "incoming_calls_v3";
-    static final String CH_REQUESTS = "incoming_requests_v3";
-    static final String CH_ORDERS = "incoming_orders_v3";
+    static final String CH_CALLS = "incoming_calls_v2";
+    static final String CH_REQUESTS = "incoming_requests_v2";
+    static final String CH_ORDERS = "incoming_orders_v2";
     static final String CH_ALERTS = "new_orders";
     static final String CH_ONGOING = "call_ongoing_v1";
     static final String NOTIF_TAG = "aletwende";
@@ -42,9 +42,13 @@ final class CallNotifier {
     /** Uses res/raw/<rawName>.mp3 (the app's own tone) if it was copied in, else the phone ringtone. */
     private static void makeRingChannel(Context ctx, NotificationManager nm, AudioAttributes attrs, String id, String name, String rawName) {
         NotificationChannel ch = new NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH);
-        // RingService plays the tone and vibrates (so it also rings on the home screen); the channel stays silent to avoid a double ring.
-        ch.setSound(null, null);
-        ch.enableVibration(false);
+        int res = ctx.getResources().getIdentifier(rawName, "raw", ctx.getPackageName());
+        Uri sound = res != 0
+            ? Uri.parse("android.resource://" + ctx.getPackageName() + "/" + res)
+            : RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        ch.setSound(sound, attrs);
+        ch.enableVibration(true);
+        ch.setVibrationPattern(new long[]{0, 800, 600, 800, 600});
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
     }
@@ -146,12 +150,10 @@ final class CallNotifier {
         }
 
         Notification n = b.build();
+        n.flags |= Notification.FLAG_INSISTENT; // keep ringing until answered, cancelled or timed out
 
-        // RingService owns this notification, plays the tone and vibrates until answered, cancelled or timed out.
-        String rawName = isCall ? "call_tone" : ("new_order".equals(type) ? "order_tone" : "request_tone");
-        int toneRes = ctx.getResources().getIdentifier(rawName, "raw", ctx.getPackageName());
-        if (toneRes == 0 && "new_order".equals(type)) toneRes = ctx.getResources().getIdentifier("order", "raw", ctx.getPackageName());
-        RingService.start(ctx, tag, id, n, ringMs, toneRes);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(NOTIF_TAG, id, n);
     }
 
     static void showAlert(Context ctx, Map<String, String> d) {
@@ -178,7 +180,6 @@ final class CallNotifier {
         if (tag == null || tag.isEmpty()) return;
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(NOTIF_TAG, tag.hashCode());
-        RingService.stop(ctx, tag);
         IncomingCallActivity.finishIfShowing(tag);
     }
 }

@@ -48,7 +48,6 @@ public class AletwendeCallsPlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         CallNotifier.appVisible = true;
-        RingService.stopAll(getContext()); // the app is on screen: it rings by itself
     }
 
     @Override
